@@ -1,45 +1,135 @@
-// top.v -- board wrapper for the CENG 4100 RV32I capstone.
-//
-// LOCKED: the module name and port list must not change. They match
-// constraints/basys3.xdc and tb/tb_top.v, so every team's design runs the same
-// tests. Everything inside the module is yours: Core fills it in as the design
-// grows (Lab 2 onward).
-//
-// What goes in here (teams fill this in as decisions are made):
-//   - reset synchronizer for btnC (active high)
-//   - clocking (D12): clock enable or MMCM
-//   - the core, memories (D2, D3, D4) and peripherals, each in its own file
-//     under rtl/ (at most one level of subfolders: scripts/build.tcl reads
-//     rtl/*.v and rtl/*/*.v only)
-//   - address decode per docs/memory_map.md
-//   - the tohost module (rtl/tohost.v) at 0x1000_F000
-//
-// Memory images: load them by plain file name, e.g.
-//   initial $readmemh("imem.mem", imem);
-// scripts/sim.py and scripts/build.tcl copy the right images into the working
-// directory before simulation and synthesis.
+`timescale 1ns/1ps
+
+// M5 - Preliminary RV32I system integration.
+// Locked top-level ports are preserved.
 
 module top (
-    input  wire        clk,     // 100 MHz
-    input  wire        btnC,    // reset (active high); also BTN bit 0
-    input  wire        btnU,    // BTN bit 4
-    input  wire        btnL,    // BTN bit 3
-    input  wire        btnR,    // BTN bit 2
-    input  wire        btnD,    // BTN bit 1
+    input  wire        clk,
+    input  wire        btnC,
+    input  wire        btnU,
+    input  wire        btnL,
+    input  wire        btnR,
+    input  wire        btnD,
     input  wire [15:0] sw,
     output wire [15:0] led,
-    output wire [6:0]  seg,     // active low
-    output wire        dp,      // active low, held off
-    output wire [3:0]  an,      // active low
-    input  wire        RsRx,    // UART receive (from PC)
-    output wire        RsTx     // UART transmit (to PC)
+    output wire [6:0]  seg,
+    output wire        dp,
+    output wire [3:0]  an,
+    input  wire        RsRx,
+    output wire        RsTx
 );
 
-    // Placeholder outputs so the empty design builds. Replace as you go.
-    assign led  = 16'h0000;
+    wire rst;
+    assign rst = btnC;
+
+    wire [31:0] pc;
+    wire [31:0] instr;
+
+    wire [31:0] mem_addr;
+    wire [31:0] mem_wdata;
+    wire [3:0]  mem_byte_enable;
+    wire        mem_write;
+    wire        mem_read;
+    wire [31:0] mem_rdata;
+    wire        illegal;
+
+    wire [31:0] ram_rdata;
+
+    wire [31:0] tohost_value;
+    wire        tohost_done;
+
+    wire dmem_select;
+    wire tohost_select;
+    wire tohost_we;
+
+    // 0x00004000 - 0x00007FFF
+    assign dmem_select =
+        (mem_addr[31:14] == 18'd1);
+
+    // TOHOST: 0x1000F000
+    assign tohost_select =
+        (mem_addr == 32'h1000F000);
+
+    assign tohost_we =
+        mem_write && tohost_select && !rst;
+
+    // --------------------------------------------------------
+    // CPU core
+    // --------------------------------------------------------
+
+    rv32_core u_core (
+        .clk(clk),
+        .rst(rst),
+
+        .pc(pc),
+        .instr(instr),
+
+        .mem_addr(mem_addr),
+        .mem_wdata(mem_wdata),
+        .mem_byte_enable(mem_byte_enable),
+        .mem_write(mem_write),
+        .mem_read(mem_read),
+        .mem_rdata(mem_rdata),
+
+        .illegal(illegal)
+    );
+
+    // --------------------------------------------------------
+    // Instruction memory: 4 KB
+    // --------------------------------------------------------
+
+    imem u_imem (
+        .addr(pc),
+        .instr(instr)
+    );
+
+    // --------------------------------------------------------
+    // Data memory: 16 KB
+    // --------------------------------------------------------
+
+    dmem u_dmem (
+        .clk(clk),
+        .addr(mem_addr),
+        .write_data(mem_wdata),
+        .byte_enable(
+            dmem_select ? mem_byte_enable : 4'b0000
+        ),
+        .read_data(ram_rdata)
+    );
+
+    // --------------------------------------------------------
+    // Data read multiplexer
+    // --------------------------------------------------------
+
+    assign mem_rdata =
+        dmem_select ? ram_rdata : 32'd0;
+
+    // --------------------------------------------------------
+    // TOHOST test reporting
+    // --------------------------------------------------------
+
+    tohost u_tohost (
+        .clk(clk),
+        .rst(rst),
+        .we(tohost_we),
+        .wdata(mem_wdata),
+        .value(tohost_value),
+        .done(tohost_done)
+    );
+
+    // --------------------------------------------------------
+    // Temporary board outputs
+    // --------------------------------------------------------
+
+    assign led  = tohost_done
+                ? tohost_value[15:0]
+                : 16'h0000;
+
     assign seg  = 7'h7F;
     assign dp   = 1'b1;
     assign an   = 4'hF;
-    assign RsTx = 1'b1;          // UART idle is high
+
+    // UART remains idle until peripheral integration.
+    assign RsTx = 1'b1;
 
 endmodule
