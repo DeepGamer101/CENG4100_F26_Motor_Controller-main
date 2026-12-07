@@ -18,3 +18,4 @@ CENG4100_F26_Motor_Controller-main/CENG4100_F26_Motor_Controller-main/build/sim/
 CENG4100_F26_Motor_Controller-main/CENG4100_F26_Motor_Controller-main/build/sim/xsim.dir/tb_template_snap/xsimkernel.log
 **/sw/build/
 **/__pycache__/
+**/build/sim/
