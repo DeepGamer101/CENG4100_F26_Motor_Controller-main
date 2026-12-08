@@ -1,0 +1,17 @@
+16/16 riscv-tests passed (xsim)
+beq        PASS
+bne        PASS
+blt        PASS
+bge        PASS
+bltu       PASS
+bgeu       PASS
+jal        PASS
+jalr       PASS
+lb         PASS
+lbu        PASS
+lh         PASS
+lhu        PASS
+lw         PASS
+sb         PASS
+sh         PASS
+sw         PASS
