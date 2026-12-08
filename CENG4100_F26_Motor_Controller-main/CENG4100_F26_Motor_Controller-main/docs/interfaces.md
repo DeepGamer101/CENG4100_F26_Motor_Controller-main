@@ -71,6 +71,29 @@ The register file's two read outputs feed ALU inputs `a` and `b`.
 The ALU's `result` drives both `alu_result` and the register file's
 `write_data` input.
 
+## Timer (`rtl/timer.v`, module `timer`)
+
+Decision: D14 Peripherals — polling timer.
+
+| Port | Direction | Width | What it does |
+| --- | --- | --- | --- |
+| clk | Input | 1 | CPU clock |
+| rst | Input | 1 | Active-high synchronous reset |
+| reset_count | Input | 1 | Clears the counter on the next rising clock edge |
+| count | Output | 32 | CPU clock cycles since the most recent reset |
+
+Timing: count increases by one on each rising clock edge.
+rst or reset_count takes priority over counting and clears count to zero.
+After 0xFFFFFFFF, count wraps to 0x00000000.
+
+Planned CPU connection:
+- Reading TIMER_COUNT at 0x10002000 returns count.
+- Writing 1 to TIMER_CTRL at 0x10002004 asserts reset_count.
+- Address decoding and the CPU connection are not implemented yet.
+
+Verification: tb_timer passes six checks in XSim for reset, held reset,
+counting, software reset, and counting after software reset.
+
 ## Change log
 
 | Date | What changed | Agreed by |
@@ -78,3 +101,4 @@ The ALU's `result` drives both `alu_result` and the register file's
 | [Review date] | Defined the Lab 1 ports, register timing, and ALU operation codes. | [Team members who agreed] |
 | 11-16-26 | Filled out all the Intefaces | Jose Lopez |
 | 11-16-26 | Agreed to, no changes | Edward Corey |
+| 2026-12-08 | Added timer ports, timing, planned register connections, and test results. | Jose Lopez |
