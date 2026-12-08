@@ -445,3 +445,4 @@ Verification: tb_gpio passes all 18 checks in XSim.
 | 2026-12-08 | Added timer ports, timing, planned register connections, and test results. | Jose Lopez |
 | 2026-12-08 | Added GPIO ports, register offsets, timing, and test results. | Jose Lopez |
 | 2026-12-08 | Updated M5 datapath and RV32I core wrapper interfaces; documented immediate generation, decoders, PC logic, memory, control codes, and 22/22 instruction-test results. | Pending team review |
+|2026-12-08 | Reviewed M5 changes | Jose Lopez |
