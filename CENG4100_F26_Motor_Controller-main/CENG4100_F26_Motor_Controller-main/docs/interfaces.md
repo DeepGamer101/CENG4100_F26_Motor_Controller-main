@@ -94,6 +94,41 @@ Planned CPU connection:
 Verification: tb_timer passes six checks in XSim for reset, held reset,
 counting, software reset, and counting after software reset.
 
+## GPIO (`rtl/gpio.v`, module `gpio`)
+
+Decision: D14 Peripherals — memory-mapped GPIO with polling.
+
+| Port | Direction | Width | What it does |
+| --- | --- | --- | --- |
+| clk | Input | 1 | CPU clock |
+| rst | Input | 1 | Active-high synchronous reset |
+| write_enable | Input | 1 | Enables a register write |
+| reg_addr | Input | 4 | Byte offset of the selected GPIO register |
+| write_data | Input | 32 | Data supplied for a write |
+| switches | Input | 16 | Switch values |
+| buttons | Input | 5 | Button values: {btnU, btnL, btnR, btnD, btnC} |
+| read_data | Output | 32 | Selected register value, zero-extended |
+| led_value | Output | 16 | Stored LED value |
+| seg_value | Output | 16 | Stored value for four hexadecimal display digits |
+
+| Offset | Register | Access |
+| --- | --- | --- |
+| 0x0 | LED | Read/write |
+| 0x4 | SW | Read-only |
+| 0x8 | BTN | Read-only |
+| 0xC | SEG | Read/write |
+
+Timing: Writes occur on the rising clock edge when write_enable is high.
+Reset takes priority and clears LED and SEG to zero. Reads are
+combinational. LED and SEG writes store only write_data[15:0].
+Writes to other offsets leave both registers unchanged.
+
+The system address decoder will select GPIO at 0x10000000 and validate
+accesses before enabling writes. CPU integration and display-driving
+logic are not implemented yet.
+
+Verification: tb_gpio passes all 18 checks in XSim.
+
 ## Change log
 
 | Date | What changed | Agreed by |
@@ -102,3 +137,4 @@ counting, software reset, and counting after software reset.
 | 11-16-26 | Filled out all the Intefaces | Jose Lopez |
 | 11-16-26 | Agreed to, no changes | Edward Corey |
 | 2026-12-08 | Added timer ports, timing, planned register connections, and test results. | Jose Lopez |
+| 2026-12-08 | Added GPIO ports, register offsets, timing, and test results. | Jose Lopez |
