@@ -21,22 +21,48 @@ void control_reset(void)
     integ = 0;
 }
 
+/* R1: every pass must take exactly the same number of cycles, so the
+ * clamps below use no branches. Each clamp computes a mask from the sign
+ * bit of a difference (all 1s if negative, all 0s otherwise) and picks the
+ * value with AND/ADD instead of if/else, so every pass runs the same
+ * instructions. The results are identical to the original if/else code.
+ *
+ * __mulsi3 (software multiply) is constant-time here because its loop
+ * length depends only on the gain, which is the same on every pass.
+ *
+ * Valid while |values| stay far below 2^31: with 12-bit speeds and the
+ * gains in data.h, |kp*err| < 2^21 and |integ| <= ilim = 2^18.
+ */
+
+/* x if x <= hi, else hi */
+static inline int32_t min_nb(int32_t x, int32_t hi)
+{
+    int32_t d = x - hi;
+    return hi + (d & (d >> 31));
+}
+
+/* x if x >= lo, else lo */
+static inline int32_t max_nb(int32_t x, int32_t lo)
+{
+    int32_t d = x - lo;
+    return lo + (d & ~(d >> 31));
+}
+
 uint32_t control_step(int32_t sp, int32_t meas)
 {
     int32_t err = sp - meas;
     int32_t p = gains.kp * err;
 
-    integ += gains.ki * err;
-    if (integ > gains.ilim)            /* anti-windup */
-        integ = gains.ilim;
-    else if (integ < -gains.ilim)
-        integ = -gains.ilim;
+    /* anti-windup: clamp integ to [-ilim, ilim] */
+    int32_t i = integ + gains.ki * err;
+    i = min_nb(i, gains.ilim);
+    i = max_nb(i, -gains.ilim);
+    integ = i;
 
-    int32_t u = (p + integ) >> 8;      /* gains are Q8 fixed point */
-    if (u < 0)
-        u = 0;
-    else if (u > PWM_RANGE)
-        u = PWM_RANGE;
+    /* gains are Q8 fixed point; clamp duty to [0, PWM_RANGE] */
+    int32_t u = (p + i) >> 8;
+    u = min_nb(u, PWM_RANGE);
+    u = max_nb(u, 0);
 
     PWM_DUTY = (uint32_t)u;
     return (uint32_t)u;
