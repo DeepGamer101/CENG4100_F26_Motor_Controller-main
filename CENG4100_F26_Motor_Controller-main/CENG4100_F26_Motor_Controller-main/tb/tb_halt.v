@@ -97,6 +97,7 @@ module tb_halt;
             check32({name, ": fault PC"},     dut.fault_pc, pc);
             check32({name, ": PC frozen"},    dut.pc, pc);
             check32({name, ": LED shows it"}, led, {code, pc[11:0]});
+            check32({name, ": display shows E00c"}, dut.display_value, {4'hE, 8'h00, code});
         end
     endtask
 

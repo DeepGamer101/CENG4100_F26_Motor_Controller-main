@@ -302,9 +302,18 @@ module top (
                  tohost_done ? tohost_value[15:0] :
                                led_gpio;
 
-    // Seven-segment scan driver is a later step; display off for now.
-    assign seg = 7'h7F;
-    assign dp  = 1'b1;
-    assign an  = 4'hF;
+    // Seven-segment display: the SEG register (four hex digits).
+    // Halted: shows E00c, where c is the fault code (D9 halt and show).
+    wire [15:0] display_value = halted ? {4'hE, 8'h00, fault_code}
+                                       : seg_value;
+
+    sevenseg u_sevenseg (
+        .clk(cpu_clk),
+        .rst(rst),
+        .value(display_value),
+        .seg(seg),
+        .dp(dp),
+        .an(an)
+    );
 
 endmodule
