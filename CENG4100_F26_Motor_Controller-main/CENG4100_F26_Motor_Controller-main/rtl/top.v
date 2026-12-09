@@ -21,11 +21,22 @@ module top (
     output wire        RsTx
 );
 
-    // Core clock. Must match the UART CLK_HZ below and CPU_HZ in C builds.
-    localparam integer CLK_HZ = 100000000;
+    // Core clock: 50 MHz from clk_gen. Must match the UART CLK_HZ below
+    // and CPU_HZ in C builds (-D CPU_HZ=50000000). R1 is defined at 50 MHz.
+    localparam integer CLK_HZ = 50000000;
 
+    wire cpu_clk;
+    wire clk_locked;
+
+    clk_gen u_clk_gen (
+        .clk_in(clk),
+        .clk_out(cpu_clk),
+        .locked(clk_locked)
+    );
+
+    // Reset: btnC, or the clock is not stable yet.
     wire rst;
-    assign rst = btnC;
+    assign rst = btnC || !clk_locked;
 
     // --------------------------------------------------------
     // Core bus
@@ -92,7 +103,7 @@ module top (
     // --------------------------------------------------------
 
     rv32_core u_core (
-        .clk(clk),
+        .clk(cpu_clk),
         .rst(rst),
         .pc(pc),
         .instr(instr),
@@ -130,7 +141,7 @@ module top (
     reg [3:0]  fault_code;
     reg [31:0] fault_pc;
 
-    always @(posedge clk) begin
+    always @(posedge cpu_clk) begin
         if (rst) begin
             halted     <= 1'b0;
             fault_code <= 4'd0;
@@ -165,7 +176,7 @@ module top (
     wire [31:0] dmem_rdata;
 
     dmem u_dmem (
-        .clk(clk),
+        .clk(cpu_clk),
         .addr(mem_addr),
         .write_data(mem_wdata),
         .byte_enable(sel_dmem ? mem_byte_enable : 4'b0000),
@@ -181,7 +192,7 @@ module top (
     wire [15:0] seg_value;
 
     gpio u_gpio (
-        .clk(clk),
+        .clk(cpu_clk),
         .rst(rst),
         .write_enable(gpio_we),
         .reg_addr(mem_addr[3:0]),
@@ -204,7 +215,7 @@ module top (
         .CLK_HZ(CLK_HZ),
         .BAUD(115200)
     ) u_uart (
-        .clk(clk),
+        .clk(cpu_clk),
         .rst(rst),
         .write_enable(uart_we),
         .read_enable(uart_re),
@@ -223,7 +234,7 @@ module top (
     wire [31:0] timer_count;
 
     timer u_timer (
-        .clk(clk),
+        .clk(cpu_clk),
         .rst(rst),
         .reset_count(timer_we && (mem_addr[2] == 1'b1) && mem_wdata[0]),
         .count(timer_count)
@@ -238,7 +249,7 @@ module top (
     wire        pwm_enabled;
 
     pwm u_pwm (
-        .clk(clk),
+        .clk(cpu_clk),
         .rst(rst),
         .write_enable(pwm_we),
         .reg_addr(mem_addr[3:0]),
@@ -256,7 +267,7 @@ module top (
     wire        tohost_done;
 
     tohost u_tohost (
-        .clk(clk),
+        .clk(cpu_clk),
         .rst(rst),
         .we(tohost_we),
         .wdata(mem_wdata),
