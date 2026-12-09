@@ -39,9 +39,14 @@ def rtl_sources():
 
 def run(cmd, cwd):
     """Run a command; return (exit code, combined output)."""
+    cmd = [str(c) for c in cmd]
+    if os.name == "nt":
+        # Vivado tools are .bat files; cmd.exe splits on '=' and spaces,
+        # so quote any argument that contains them.
+        cmd = " ".join(f'"{c}"' if (" " in c or "=" in c) else c for c in cmd)
     proc = subprocess.run(
-        [str(c) for c in cmd], cwd=cwd, capture_output=True, text=True,
-        shell=(os.name == "nt"),   # Vivado tools are .bat files on Windows
+        cmd, cwd=cwd, capture_output=True, text=True,
+        shell=(os.name == "nt"),
     )
     return proc.returncode, proc.stdout + proc.stderr
 
