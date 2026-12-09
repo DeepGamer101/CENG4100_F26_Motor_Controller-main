@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 
-// M5 - Preliminary RV32I system integration.
+// RV32I system top level.
+// D2/D3/D4: Harvard, LUT RAM, 4 KB IMEM + 16 KB DMEM
+// D14: full address decode, polled peripherals, 16-byte UART RX FIFO
 // Locked top-level ports are preserved.
 
 module top (
@@ -19,8 +21,15 @@ module top (
     output wire        RsTx
 );
 
+    // Core clock. Must match the UART CLK_HZ below and CPU_HZ in C builds.
+    localparam integer CLK_HZ = 100000000;
+
     wire rst;
     assign rst = btnC;
+
+    // --------------------------------------------------------
+    // Core bus
+    // --------------------------------------------------------
 
     wire [31:0] pc;
     wire [31:0] instr;
@@ -33,25 +42,45 @@ module top (
     wire [31:0] mem_rdata;
     wire        illegal;
 
-    wire [31:0] ram_rdata;
+    // --------------------------------------------------------
+    // D14: full address decode (locked memory map)
+    // Only real registers are selected; every other address
+    // selects nothing so D9 can flag it as invalid.
+    // --------------------------------------------------------
 
-    wire [31:0] tohost_value;
-    wire        tohost_done;
+    // 0x0000_4000 - 0x0000_7FFF  data memory
+    wire sel_dmem   = (mem_addr[31:14] == 18'h00001);
 
-    wire dmem_select;
-    wire tohost_select;
-    wire tohost_we;
+    // 0x1000_0000 - 0x1000_000C  LED, SW, BTN, SEG
+    wire sel_gpio   = (mem_addr[31:4]  == 28'h1000000);
 
-    // 0x00004000 - 0x00007FFF
-    assign dmem_select =
-        (mem_addr[31:14] == 18'd1);
+    // 0x1000_1000 - 0x1000_1008  UART_TX, UART_STATUS, UART_RX
+    wire sel_uart   = (mem_addr[31:4]  == 28'h1000100) &&
+                      (mem_addr[3:2]   != 2'b11);
 
-    // TOHOST: 0x1000F000
-    assign tohost_select =
-        (mem_addr == 32'h1000F000);
+    // 0x1000_2000 - 0x1000_2004  TIMER_COUNT, TIMER_CTRL
+    wire sel_timer  = (mem_addr[31:3]  == 29'h02000400);
 
-    assign tohost_we =
-        mem_write && tohost_select && !rst;
+    // 0x1000_4000 - 0x1000_4008  PWM_PERIOD, PWM_DUTY, PWM_CTRL
+    wire sel_pwm    = (mem_addr[31:4]  == 28'h1000400) &&
+                      (mem_addr[3:2]   != 2'b11);
+
+    // 0x1000_F000  TOHOST
+    wire sel_tohost = (mem_addr == 32'h1000F000);
+
+    // Unmapped access (for D9 halt-and-show, not yet acted on)
+    wire mem_access = mem_read || mem_write;
+    wire bad_addr   = mem_access &&
+                      !(sel_dmem || sel_gpio || sel_uart ||
+                        sel_timer || sel_pwm || sel_tohost);
+
+    // Per-peripheral strobes
+    wire gpio_we   = mem_write && sel_gpio  && !rst;
+    wire uart_we   = mem_write && sel_uart  && !rst;
+    wire uart_re   = mem_read  && sel_uart  && !rst;
+    wire timer_we  = mem_write && sel_timer && !rst;
+    wire pwm_we    = mem_write && sel_pwm   && !rst;
+    wire tohost_we = mem_write && sel_tohost && !rst;
 
     // --------------------------------------------------------
     // CPU core
@@ -60,17 +89,14 @@ module top (
     rv32_core u_core (
         .clk(clk),
         .rst(rst),
-
         .pc(pc),
         .instr(instr),
-
         .mem_addr(mem_addr),
         .mem_wdata(mem_wdata),
         .mem_byte_enable(mem_byte_enable),
         .mem_write(mem_write),
         .mem_read(mem_read),
         .mem_rdata(mem_rdata),
-
         .illegal(illegal)
     );
 
@@ -84,29 +110,101 @@ module top (
     );
 
     // --------------------------------------------------------
-    // Data memory: 16 KB
+    // Data memory: 16 KB, byte-enabled (D8)
     // --------------------------------------------------------
+
+    wire [31:0] dmem_rdata;
 
     dmem u_dmem (
         .clk(clk),
         .addr(mem_addr),
         .write_data(mem_wdata),
-        .byte_enable(
-            dmem_select ? mem_byte_enable : 4'b0000
-        ),
-        .read_data(ram_rdata)
+        .byte_enable(sel_dmem ? mem_byte_enable : 4'b0000),
+        .read_data(dmem_rdata)
     );
 
     // --------------------------------------------------------
-    // Data read multiplexer
+    // GPIO: LED, SW, BTN, SEG
     // --------------------------------------------------------
 
-    assign mem_rdata =
-        dmem_select ? ram_rdata : 32'd0;
+    wire [31:0] gpio_rdata;
+    wire [15:0] led_value;
+    wire [15:0] seg_value;
+
+    gpio u_gpio (
+        .clk(clk),
+        .rst(rst),
+        .write_enable(gpio_we),
+        .reg_addr(mem_addr[3:0]),
+        .write_data(mem_wdata),
+        .switches(sw),
+        .buttons({btnU, btnL, btnR, btnD, btnC}),
+        .read_data(gpio_rdata),
+        .led_value(led_value),
+        .seg_value(seg_value)
+    );
 
     // --------------------------------------------------------
-    // TOHOST test reporting
+    // UART: 115200 8N1, 16-byte RX FIFO
     // --------------------------------------------------------
+
+    wire [31:0] uart_rdata;
+    wire        uart_rx_overflow;
+
+    uart #(
+        .CLK_HZ(CLK_HZ),
+        .BAUD(115200)
+    ) u_uart (
+        .clk(clk),
+        .rst(rst),
+        .write_enable(uart_we),
+        .read_enable(uart_re),
+        .reg_addr(mem_addr[3:0]),
+        .write_data(mem_wdata),
+        .read_data(uart_rdata),
+        .rx(RsRx),
+        .tx(RsTx),
+        .rx_overflow(uart_rx_overflow)
+    );
+
+    // --------------------------------------------------------
+    // Timer: COUNT (read), CTRL (write 1 to reset)
+    // --------------------------------------------------------
+
+    wire [31:0] timer_count;
+
+    timer u_timer (
+        .clk(clk),
+        .rst(rst),
+        .reset_count(timer_we && (mem_addr[2] == 1'b1) && mem_wdata[0]),
+        .count(timer_count)
+    );
+
+    // --------------------------------------------------------
+    // PWM: PERIOD, DUTY, CTRL (Case 1)
+    // --------------------------------------------------------
+
+    wire [31:0] pwm_rdata;
+    wire        pwm_out;
+    wire        pwm_enabled;
+
+    pwm u_pwm (
+        .clk(clk),
+        .rst(rst),
+        .write_enable(pwm_we),
+        .reg_addr(mem_addr[3:0]),
+        .write_data(mem_wdata),
+        .read_data(pwm_rdata),
+        .pwm_out(pwm_out),
+        .enabled(pwm_enabled)
+    );
+
+    // --------------------------------------------------------
+    // TOHOST test reporting (locked)
+    // --------------------------------------------------------
+
+    wire [31:0] tohost_value;
+    wire        tohost_done;
 
     tohost u_tohost (
         .clk(clk),
@@ -118,18 +216,31 @@ module top (
     );
 
     // --------------------------------------------------------
-    // Temporary board outputs
+    // Load data multiplexer
     // --------------------------------------------------------
 
-    assign led  = tohost_done
-                ? tohost_value[15:0]
-                : 16'h0000;
+    assign mem_rdata =
+        sel_dmem  ? dmem_rdata  :
+        sel_gpio  ? gpio_rdata  :
+        sel_uart  ? uart_rdata  :
+        sel_timer ? (mem_addr[2] ? 32'd0 : timer_count) :
+        sel_pwm   ? pwm_rdata   :
+                    32'd0;
 
-    assign seg  = 7'h7F;
-    assign dp   = 1'b1;
-    assign an   = 4'hF;
+    // --------------------------------------------------------
+    // Board outputs
+    // --------------------------------------------------------
 
-    // UART remains idle until peripheral integration.
-    assign RsTx = 1'b1;
+    // LEDs: LED register, gated by PWM when PWM is enabled.
+    // After a riscv-test finishes, show the tohost result instead.
+    wire [15:0] led_gpio = pwm_enabled ? (led_value & {16{pwm_out}})
+                                       : led_value;
+
+    assign led = tohost_done ? tohost_value[15:0] : led_gpio;
+
+    // Seven-segment scan driver is a later step; display off for now.
+    assign seg = 7'h7F;
+    assign dp  = 1'b1;
+    assign an  = 4'hF;
 
 endmodule
