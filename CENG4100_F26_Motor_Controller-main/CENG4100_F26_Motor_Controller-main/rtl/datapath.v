@@ -22,8 +22,12 @@ module datapath (
     output wire        mem_read,
     input  wire [31:0] mem_rdata,
 
-    // Preliminary invalid-opcode indication
-    output wire        illegal
+    // D8/D9 fault reporting and halt control
+    output wire        illegal,     // unsupported opcode (incl. ECALL/EBREAK)
+    output wire        misaligned,  // load/store address not naturally aligned
+    output wire        load_op,     // this instruction is a load (ungated)
+    output wire        store_op,    // this instruction is a store (ungated)
+    input  wire        stall        // 1 = halted or faulting: change no state
 );
 
     wire [4:0] rs1;
@@ -75,10 +79,14 @@ module datapath (
     // Program counter
     // --------------------------------------------------------
 
+    // D9: a halted or faulting instruction keeps the PC where it is.
+    wire [31:0] pc_next_final;
+    assign pc_next_final = stall ? pc : pc_next;
+
     pc_reg u_pc_reg (
         .clk(clk),
         .rst(rst),
-        .pc_next(pc_next),
+        .pc_next(pc_next_final),
         .pc(pc)
     );
 
@@ -122,7 +130,7 @@ module datapath (
         .rs1(rs1),
         .rs2(rs2),
         .rd(rd),
-        .reg_write(reg_write && !rst && !illegal),
+        .reg_write(reg_write && !rst && !illegal && !stall),
         .write_data(writeback_data),
         .rs1_data(rs1_data),
         .rs2_data(rs2_data)
@@ -205,15 +213,24 @@ module datapath (
         endcase
     end
 
+    // D8: natural alignment check (halfword: addr[0]=0, word: addr[1:0]=0)
+    assign load_op  = (opcode == 7'b0000011);
+    assign store_op = decoded_mem_write;
+
+    assign misaligned =
+        (load_op || store_op) &&
+        (((funct3[1:0] == 2'b01) && mem_addr[0]) ||
+         ((funct3[1:0] == 2'b10) && (mem_addr[1:0] != 2'b00)));
+
     assign mem_byte_enable =
-        (decoded_mem_write && !rst && !illegal)
+        (store_op && !rst && !illegal && !stall)
         ? store_enable : 4'b0000;
 
     assign mem_write =
-        decoded_mem_write && !rst && !illegal &&
+        store_op && !rst && !illegal && !stall &&
         (|store_enable);
 
-    assign mem_read = (opcode == 7'b0000011);
+    assign mem_read = load_op && !rst && !stall;
 
     // --------------------------------------------------------
     // Data memory loads

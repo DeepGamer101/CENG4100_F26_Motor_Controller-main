@@ -18,7 +18,11 @@ module rv32_core (
     output wire        mem_read,
     input  wire [31:0] mem_rdata,
 
-    output wire        illegal
+    output wire        illegal,
+    output wire        misaligned,
+    output wire        load_op,
+    output wire        store_op,
+    input  wire        stall
 );
 
     datapath u_datapath (
@@ -35,7 +39,11 @@ module rv32_core (
         .mem_read(mem_read),
         .mem_rdata(mem_rdata),
 
-        .illegal(illegal)
+        .illegal(illegal),
+        .misaligned(misaligned),
+        .load_op(load_op),
+        .store_op(store_op),
+        .stall(stall)
     );
 
 endmodule

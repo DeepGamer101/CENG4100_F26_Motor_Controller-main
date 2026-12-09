@@ -41,6 +41,10 @@ module top (
     wire        mem_read;
     wire [31:0] mem_rdata;
     wire        illegal;
+    wire        misaligned;
+    wire        load_op;
+    wire        store_op;
+    wire        stall;
 
     // --------------------------------------------------------
     // D14: full address decode (locked memory map)
@@ -68,8 +72,9 @@ module top (
     // 0x1000_F000  TOHOST
     wire sel_tohost = (mem_addr == 32'h1000F000);
 
-    // Unmapped access (for D9 halt-and-show, not yet acted on)
-    wire mem_access = mem_read || mem_write;
+    // Unmapped access (D9). Uses the ungated load/store signals so
+    // there is no loop through the stall-gated mem_read/mem_write.
+    wire mem_access = load_op || store_op;
     wire bad_addr   = mem_access &&
                       !(sel_dmem || sel_gpio || sel_uart ||
                         sel_timer || sel_pwm || sel_tohost);
@@ -97,8 +102,52 @@ module top (
         .mem_write(mem_write),
         .mem_read(mem_read),
         .mem_rdata(mem_rdata),
-        .illegal(illegal)
+        .illegal(illegal),
+        .misaligned(misaligned),
+        .load_op(load_op),
+        .store_op(store_op),
+        .stall(stall)
     );
+
+    // --------------------------------------------------------
+    // D8/D9: halt and show
+    // Code 1 = illegal / ECALL / EBREAK
+    // Code 2 = misaligned load or store
+    // Code 3 = load or store to an unmapped address
+    // The faulting instruction changes no state; the CPU then
+    // stays halted until reset (btnC).
+    // --------------------------------------------------------
+
+    wire [3:0] fault_code_now =
+        illegal    ? 4'd1 :
+        misaligned ? 4'd2 :
+        bad_addr   ? 4'd3 :
+                     4'd0;
+
+    wire fault_now = !rst && (fault_code_now != 4'd0);
+
+    reg        halted;
+    reg [3:0]  fault_code;
+    reg [31:0] fault_pc;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            halted     <= 1'b0;
+            fault_code <= 4'd0;
+            fault_pc   <= 32'd0;
+        end
+        else if (fault_now && !halted) begin
+            halted     <= 1'b1;
+            fault_code <= fault_code_now;
+            fault_pc   <= pc;
+`ifndef SYNTHESIS
+            $display("\n*** HALT: code=%0d pc=0x%08h instr=0x%08h addr=0x%08h",
+                     fault_code_now, pc, instr, mem_addr);
+`endif
+        end
+    end
+
+    assign stall = halted || fault_now;
 
     // --------------------------------------------------------
     // Instruction memory: 4 KB
@@ -236,7 +285,11 @@ module top (
     wire [15:0] led_gpio = pwm_enabled ? (led_value & {16{pwm_out}})
                                        : led_value;
 
-    assign led = tohost_done ? tohost_value[15:0] : led_gpio;
+    // Halted: LED[15:12] = fault code, LED[11:0] = faulting PC
+    // (IMEM is 4 KB, so 12 bits cover every instruction address).
+    assign led = halted      ? {fault_code, fault_pc[11:0]} :
+                 tohost_done ? tohost_value[15:0] :
+                               led_gpio;
 
     // Seven-segment scan driver is a later step; display off for now.
     assign seg = 7'h7F;
