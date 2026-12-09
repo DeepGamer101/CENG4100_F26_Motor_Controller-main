@@ -47,9 +47,11 @@ foreach m $mems { read_mem $m }
 read_xdc [file join $root constraints basys3.xdc]
 
 synth_design -top top -part $part
-opt_design
-place_design
-route_design
+opt_design -directive Explore
+place_design -directive ExtraTimingOpt
+phys_opt_design -directive AggressiveExplore
+route_design -directive Explore
+phys_opt_design -directive AggressiveExplore
 
 report_utilization -file [file join $rpt utilization.rpt]
 report_utilization -hierarchical -file [file join $rpt utilization_hier.rpt]
