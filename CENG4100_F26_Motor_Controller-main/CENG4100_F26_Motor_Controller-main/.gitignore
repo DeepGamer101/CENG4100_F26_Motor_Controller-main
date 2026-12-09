@@ -1,0 +1,8 @@
+build/synth/
+build/top.bit
+build/sim/
+tests/build/
+tests/riscv-tests/
+vivado*.jou
+vivado*.log
+reports/*.rpt
