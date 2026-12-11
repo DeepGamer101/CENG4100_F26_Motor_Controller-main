@@ -6,7 +6,13 @@
 
 uint32_t cycles_to_ns(uint32_t cycles)
 {
-    return (uint32_t)(((uint64_t)cycles * 1000000000ull) / CPU_HZ);
+    /* ns = cycles * (1e9 / CPU_HZ), done as a multiply by a Q16 fixed-point
+       constant instead of a 64-bit divide. libgcc's 64-bit divide routine is
+       about 1.7 KB, which overflows the 4 KB IMEM for most CPU_HZ values.
+       NS_PER_CYCLE_Q16 is computed by the compiler; error < 1 ns per 65k ns. */
+    const uint32_t NS_PER_CYCLE_Q16 =
+        (uint32_t)(((1000000000ull << 16) + CPU_HZ / 2) / CPU_HZ);
+    return (uint32_t)(((uint64_t)cycles * NS_PER_CYCLE_Q16) >> 16);
 }
 
 void print_us(const char *label, uint32_t ns)

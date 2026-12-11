@@ -35,7 +35,7 @@
  * not run at 100 MHz. The case programs use it to convert timer cycles to
  * microseconds. */
 #ifndef CPU_HZ
-#define CPU_HZ 50000000u   /* clk_gen.v runs the core at 50 MHz */
+#define CPU_HZ 47619048u   /* clk_gen.v: MMCM 1000 MHz / 21 = 47.62 MHz */
 #endif
 
 #endif

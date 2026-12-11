@@ -1,8 +1,8 @@
 Program images : C:/Users/sivchrm/Documents/GitHub/CENG4100_F26_Motor_Controller-main/CENG4100_F26_Motor_Controller-main/CENG4100_F26_Motor_Controller-main/sw/build/case1_motor
-Slice LUTs     : 4265 / 20800
+Slice LUTs     : 4285 / 20800
   LUT as memory: 2098
-Flip-flops     : 323 / 41600
+Flip-flops     : 319 / 41600
 BRAM tiles     : 0 / 50
 DSPs           : 0 / 90
-WNS (ns)       : 0.003   (negative = timing NOT met at the constrained clock)
+WNS (ns)       : 0.001   (negative = timing NOT met at the constrained clock)
 Full details   : reports/utilization.rpt, reports/timing.rpt

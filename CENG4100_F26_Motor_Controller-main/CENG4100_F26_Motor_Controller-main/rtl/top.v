@@ -21,9 +21,14 @@ module top (
     output wire        RsTx
 );
 
-    // Core clock: 50 MHz from clk_gen. Must match the UART CLK_HZ below
-    // and CPU_HZ in C builds (-D CPU_HZ=50000000). R1 is defined at 50 MHz.
+    // Core clock from clk_gen. Must match CPU_HZ in sw/common/mmio.h.
+    // Hardware: 47.62 MHz (MMCM /21). Simulation: clk_gen's model divides the
+    // 100 MHz testbench clock by 2 (50 MHz), so the UART uses that there.
+`ifdef SYNTHESIS
+    localparam integer CLK_HZ = 47619048;
+`else
     localparam integer CLK_HZ = 50000000;
+`endif
 
     wire cpu_clk;
     wire clk_locked;

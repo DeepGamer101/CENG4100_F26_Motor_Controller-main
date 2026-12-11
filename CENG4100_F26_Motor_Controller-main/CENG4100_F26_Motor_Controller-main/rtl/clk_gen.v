@@ -1,8 +1,10 @@
 `timescale 1ns/1ps
 
-// 100 MHz board clock -> 50 MHz CPU clock (R1 is defined at 50 MHz).
+// 100 MHz board clock -> 47.62 MHz CPU clock.
+// R1 is a time (2.9 us): 130 cycles x 21 ns = 2.73 us. 50 MHz met timing by
+// only 3 ps and failed after small changes; 21 ns gives ~1 ns of margin.
 //
-// Synthesis: an MMCM (VCO = 100 MHz x 10 = 1000 MHz, / 20 = 50 MHz) and a
+// Synthesis: an MMCM (VCO = 100 MHz x 10 = 1000 MHz, / 21 = 47.62 MHz) and a
 // BUFG. Vivado derives the 50 MHz clock constraint automatically from
 // create_clock on the clk port, so the XDC needs no change.
 // Simulation: a divide-by-2 flip-flop (no Xilinx libraries needed), with
@@ -25,7 +27,7 @@ module clk_gen (
         .CLKIN1_PERIOD    (10.0),   // 100 MHz in
         .DIVCLK_DIVIDE    (1),
         .CLKFBOUT_MULT_F  (10.0),   // VCO 1000 MHz (legal: 600-1200)
-        .CLKOUT0_DIVIDE_F (20.0)    // 1000 / 20 = 50 MHz
+        .CLKOUT0_DIVIDE_F (21.0)    // 1000 / 21 = 47.62 MHz (21 ns)
     ) u_mmcm (
         .CLKIN1   (clk_in),
         .CLKFBIN  (clkfb),
